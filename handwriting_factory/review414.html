@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file: data:; base-uri 'none'">
+<title>原稿逐字审核 · 4.14</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:auto;padding:20px;max-width:1150px;background:#edf3f1;color:#163733;font:16px/1.65 "Microsoft YaHei",sans-serif}
+header{background:#103e3a;color:white;padding:20px 26px;border-radius:14px}h1{font-size:26px;margin:0}p{margin:5px 0}
+nav,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav,footer{padding:14px 0}
+input,select,button{padding:8px 13px;border-radius:7px;border:1px solid #b9ceca;background:white;color:#164a43;font:inherit;max-width:100%}
+button{cursor:pointer}button:hover{border-color:#157e71}button:disabled{opacity:.45;cursor:default}
+button.major{background:#126a5b;color:white}button.reject{color:#a03525}#query{width:160px}
+article{background:white;border-radius:14px;padding:20px 24px}#context{position:relative;margin:16px auto;width:100%}#line{width:100%;display:block}
+#box{position:absolute;outline:2px solid #0067cf;outline-offset:3px;pointer-events:none}#crop{width:136px;height:136px}
+#info{font-size:18px;font-weight:600}#details{flex:1;min-width:200px}#answer{width:120px;font-size:20px}
+#message{color:#9a4018;min-height:26px}#status{font-weight:bold;color:#126a5b}#empty{padding:32px}
+small{color:#42635e}details{padding:8px 0}summary{cursor:pointer;color:#435e5b}footer span{flex:1}
+@media(max-width:600px){body{padding:8px}article,header{padding:12px}#crop{width:92px;height:92px}}
+</style>
+<header><h1>原稿逐字审核 · 4.14</h1>
+<p>蓝框标出本次裁片。先看上下文，再判断字形。拿不准就跳过，切错、残缺或混入邻字可直接剔除。</p>
+<p id="progress"></p></header>
+<nav><select id="filter" aria-label="范围">
+<option value="pending">全部待审</option><option value="test413">4.13 待审</option><option value="train">训练待审</option>
+<option value="dev">开发待审</option><option value="test412">4.12 待审</option>
+<option value="draft">本次已处理</option><option value="user">已确认纠错或审核</option>
+<option value="screened">高分且原句已核</option><option value="all">全部记录</option></select>
+<input id="query" placeholder="编号或原标签" aria-label="按编号或原标签查找">
+<button id="prev">上一张</button><button id="skip">下一张</button><span id="position"></span></nav>
+<article id="card">
+<div class="row"><span id="info"></span><span id="status"></span></div>
+<div id="context"><img id="line" alt="原页上下文"><div id="box"></div></div>
+<div class="row"><img id="crop" alt="切出的单字"><div id="details">
+<p id="old"></p><p id="reason"></p>
+<details><summary>查看识别结果</summary><div id="votes"></div><small>同一识别器看三种图，分数只作提示。旧版轨迹重合度不能证明字认对了。</small></details></div></div>
+<div class="row" id="actions"><button id="keep" class="major">原标签正确</button>
+<input id="answer" placeholder="正确字" maxlength="2" autocomplete="off" aria-label="输入正确汉字">
+<button id="fix" class="major">确认改字</button><button id="reject" class="reject">剔除裁片</button><button id="later">跳过</button><button id="undo">撤回本张</button></div>
+</article><p id="empty" hidden>当前范围没有记录。可切换审核范围或清空查询。</p>
+<p id="message" role="status"></p>
+<footer><button class="major" id="export">导出审核结果</button><span>可分批导出。把下载的 JSON 交给我导入，或直接发编号和正确字。未确认的存疑样本继续隔离。</span></footer>
+<script>
+'use strict';
+const data=/*DATA*/null;
+const el=id=>document.getElementById(id), storeKey='hf414-'+data.audit;
+const roleNames={train:'训练',dev:'开发',test412:'4.12 留出',test413:'4.13 留出'};
+const stateNames={user:'你已确认',screened:'高分且原句已核',pending:'待你审核',rejected:'已剔除'};
+let draft={}, pos=0, active=[], current=null, storage=true;
+try{draft=JSON.parse(localStorage.getItem(storeKey)||'{}')}catch{storage=false}
+for(const [key,item] of Object.entries(draft)){
+ if(!data.cards.some(r=>r.id===key && r.source===item.source && (r.status==='pending'||r.status==='screened')))delete draft[key];
+}
+function update(){
+ let mode=el('filter').value,q=el('query').value.trim().replace(/^#/,'');
+ active=data.cards.filter(r=>{
+  if(q && String(r.number)!==q && r.original!==q && r.char!==q)return false;
+  if(mode==='all')return true;
+  if(mode==='draft')return !!draft[r.id];
+  if(['user','screened'].includes(mode))return r.status===mode;
+  return !draft[r.id] && r.status==='pending' && (mode==='pending'||r.role===mode)
+ }).sort((a,b)=>priority(b)-priority(a)||a.number-b.number);
+ pos=Math.max(0,Math.min(pos,active.length-1)); draw();
+}
+function priority(r){
+ const [a,b,c]=r.votes.map(v=>v[0]);
+ return (a&&a===b&&b===c&&a!==r.original?100:0)+(r.role==='test413'?20:0)+r.flags.length
+}
+function draw(){
+ const count=Object.keys(draft).length;
+ el('progress').textContent='待审核 '+data.cards.filter(r=>r.status==='pending'&&!draft[r.id]).length+' 张　·　本次已处理 '+count+' 张　·　共 '+data.cards.length+' 张';
+ el('message').textContent=storage?'':'浏览器无法保存进度，请在关闭页面前导出。';
+ el('export').disabled=!count;current=active[pos];
+ el('card').hidden=!current;el('empty').hidden=!!current;
+ el('position').textContent=current?(pos+1)+' / '+active.length:'';
+ el('prev').disabled=active.length<2;el('skip').disabled=active.length<2;
+ if(!current)return;
+ const r=current,d=draft[r.id],v=r.view,[x,y,right,bottom]=v.bounds;
+ el('info').textContent='#'+r.number+'　原稿第 '+r.page+' 页　·　'+roleNames[r.role];
+ el('status').textContent=d?(d.action==='reject'?'本次剔除':'本次确认「'+d.char+'」'):stateNames[r.status];
+ el('line').src='context/'+v.file;
+ Object.assign(el('box').style,{left:x+'%',top:y+'%',width:(right-x)+'%',height:(bottom-y)+'%'});
+ el('crop').src=r.crop;
+ el('old').textContent='原标签「'+r.original+'」'+(r.char&&r.char!==r.original?'　已改为「'+r.char+'」':'');
+ el('reason').textContent=r.status==='pending'?r.flags.join(' · '):'';
+ el('votes').textContent=r.votes.map(([c,p],i)=>['原裁片','加粗','轨迹'][i]+' '+(c||'未识别')+' '+(p*100).toFixed(1)+'%').join('　');
+ document.querySelector('details').open=false;
+ el('actions').hidden=['user','rejected'].includes(r.status);
+ el('answer').value='';el('undo').disabled=!d;
+}
+function step(n){if(active.length){pos=(pos+n+active.length)%active.length;draw()}}
+function decide(action,char){
+ if(!current||el('actions').hidden)return;
+ const r=current;
+ if(action==='confirm'&&!/^[一-鿿]$/.test(char)){el('message').textContent='请输入一个汉字。';return}
+ if(action==='undo')delete draft[r.id];
+ else draft[r.id]={id:r.id,source:r.source,action,char};
+ try{localStorage.setItem(storeKey,JSON.stringify(draft))}catch{storage=false}
+ if(['all','screened'].includes(el('filter').value)&&action!=='undo')pos++;
+ update()
+}
+el('filter').onchange=el('query').oninput=()=>{pos=0;update()};
+el('skip').onclick=el('later').onclick=()=>step(1);
+el('prev').onclick=()=>step(-1);
+el('keep').onclick=()=>decide('confirm',current.original);
+el('fix').onclick=()=>decide('confirm',el('answer').value.trim());
+el('reject').onclick=()=>decide('reject',null);
+el('undo').onclick=()=>decide('undo',null);
+el('export').onclick=()=>{
+ const packet={audit:data.audit,origin:'user',decisions:Object.values(draft)};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(packet)],{type:'application/json'}));
+ a.download='review414-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+update()
+</script></html>

@@ -1,0 +1,141 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人字样簿 · 4.17</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 4%;max-width:1440px;color:#1c3833;background:#f1f4ef;font:15px/1.7 "Microsoft YaHei",sans-serif}
+h1{font: bold 38px SimSun,serif;margin:8px 0}h2{font-size:18px;margin:0}small,#note,figcaption{color:#516965}
+header{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin-bottom:20px}
+header div{flex:1;min-width:280px}header b{letter-spacing:2px;color:#946139}
+section{background:white;border-radius:14px;padding:16px 22px}#line{display:flex;flex-wrap:wrap;align-items:center;min-height:100px;gap:2px}
+#line img,#line span{width:clamp(48px,6vw,86px)}#line span{text-align:center;color:#a44a2f;border:1px dashed #cb937c}
+button,input{font:inherit;padding:6px 13px;border:1px solid #bfd1c6;border-radius:8px;background:white;color:inherit;max-width:100%}
+button{cursor:pointer}button:hover{border-color:#205a50}button[aria-pressed=true]{background:#174b40;color:white}
+nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{position:sticky;top:0;padding:15px 0;background:#f1f4ef;z-index:1}
+#phrase{flex:1;min-width:160px}#filter{width:160px}#grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr))}
+article{background:white;padding:14px;border-radius:12px}article .row{justify-content:space-between}
+strong{font-size:21px}figure{margin:0;min-width:0;flex:1;text-align:center}figure img{width:100%;display:block;max-height:175px;object-fit:contain}
+.images{display:flex;margin-top:6px}figcaption,small{font-size:13px}#note{margin:0 0 14px}#count{margin-left:auto}
+@media(max-width:600px){nav{position:static}body{padding-top:16px}button{padding:5px 9px}}
+</style>
+<header><div><b>手写字体工厂　/　4.17</b><h1>个人字样簿</h1><small id="summary"></small></div>
+<div>左侧保留原稿，右侧展示模型生成结果。页码和编号可回查审核记录。所有生成字仍待复核，同字多种写法分别保存。</div></header>
+<section><div class="row"><h2>试排已学字</h2><input id="phrase" aria-label="试排文字" maxlength="60" value="" placeholder="输入你想试排的字">
+<button id="change">换个写法</button></div><div id="line"></div>
+<small id="missing"></small></section>
+<nav><button data-mode="new">本轮新增</button><button data-mode="all">全部</button><button data-mode="many">一字多写</button>
+<button data-mode="seven">已核对</button><button data-mode="screen">程序筛选</button><button data-mode="test">留出复测</button><button data-mode="trace">失败对照</button>
+<input id="filter" placeholder="按字或编号查找" aria-label="按字或编号查找"><span id="count"></span></nav>
+<p id="note"></p><main id="grid"></main>
+<script>
+const rows=/*DATA*/null, $=id=>document.getElementById(id), library=new Map();
+for(const r of rows){if(!library.has(r.c))library.set(r.c,[]);library.get(r.c).push(r)}
+const unique=items=>new Set(items.map(r=>r.c)).size;
+const transfer=rows.some(r=>r.transfer);
+const smooth=rows.some(r=>r.prev);
+const general=rows[0]?.version==='4.20';
+const calibrated=rows[0]?.version==='4.19'||general;
+if(smooth){
+ document.title='个人字样簿 · 4.18';
+ document.querySelector('header b').textContent='手写字体工厂　/　4.18';
+ document.querySelector('header div:last-child').textContent='按本次复核清单展示选笔。点击任一字卡放大比较，左右方向键切换。';
+ document.querySelector('[data-mode=new]').textContent='本轮对照';
+ document.querySelector('[data-mode=test]').hidden=true;
+ document.body.insertAdjacentHTML('beforeend','<dialog style="border:0;border-radius:16px;width:min(96vw,1240px)"><div class="row"><button id="back">上一张</button><button id="next">下一张</button><button id="close">关闭</button></div><div id="large"></div></dialog>');
+ const d=document.querySelector('dialog');let at=0;
+ if(calibrated){
+  document.title='个人字样簿 · 4.19';
+  document.querySelector('header b').textContent='手写字体工厂　/　4.19';
+  document.querySelector('header div:last-child').textContent='三列按墨迹外框等比对齐。点字卡放大，可叠看原稿与两版生成。橙色为原稿独有，蓝色为生成独有，深色为重合。';
+  document.querySelector('[data-mode=new]').textContent='本轮标记';
+  d.querySelector('.row').insertAdjacentHTML('beforeend','<button id="overlay">叠看原稿</button>');
+  $('overlay').onclick=()=>{overlay=!overlay;zoom(at)};
+ }
+ let overlay=false;
+ const zoom=i=>{
+  const cards=$('grid').children;at=(i+cards.length)%cards.length;
+  const card=cards[at].cloneNode(true);card.querySelectorAll('img').forEach(im=>im.style.maxHeight='none');
+  $('large').replaceChildren(card);if(!d.open)d.showModal()
+  if(calibrated){
+   $('overlay').textContent=overlay?'恢复并排':'叠看原稿';
+   if(overlay){
+    const imgs=[...card.querySelectorAll('img')];
+    const pixels=im=>{const c=document.createElement('canvas');c.width=c.height=384;const ctx=c.getContext('2d');ctx.drawImage(im,0,0);return ctx.getImageData(0,0,384,384).data};
+    Promise.all(imgs.map(im=>im.decode())).then(()=>{
+     const a=pixels(imgs[0]);
+     for(const im of imgs.slice(1)){
+      const b=pixels(im),c=document.createElement('canvas');c.width=c.height=384;
+      const ctx=c.getContext('2d'),out=ctx.createImageData(384,384);
+      for(let i=0;i<a.length;i+=4){
+       const x=a[i]/255,y=b[i]/255;
+       out.data[i]=20+215*y+20*x;out.data[i+1]=25+65*y+80*x+85*x*y;
+       out.data[i+2]=35+190*x+30*x*y;out.data[i+3]=255;
+      }
+      ctx.putImageData(out,0,0);im.src=c.toDataURL();
+     }
+    })
+   }
+  }
+ };
+ $('grid').onclick=e=>{const card=e.target.closest('article');if(card)zoom([...$('grid').children].indexOf(card))};
+ $('back').onclick=()=>zoom(at-1);$('next').onclick=()=>zoom(at+1);$('close').onclick=()=>d.close();
+ d.onkeydown=e=>{if(e.key==='ArrowLeft')zoom(at-1);if(e.key==='ArrowRight')zoom(at+1)};
+ $('grid').style.gridTemplateColumns='repeat(auto-fill,minmax(min(100%,490px),1fr))';
+ $('grid').style.cursor='zoom-in';
+}
+document.querySelector('[data-mode=trace]').hidden=!transfer;
+$('summary').textContent=library.size+' 字　/　'+rows.length+' 张原稿　/　新增 '+unique(rows.filter(r=>r.fresh))+' 字';
+if(smooth)$('summary').textContent=library.size+' 字　/　'+rows.length+' 张原稿　/　逐笔平滑';
+function image(src,label){const im=new Image();im.src='data:image/png;base64,'+src;im.alt=label;return im}
+let offset=0, mode='new';
+if(general){
+ document.title='个人字样簿 · 4.20 泛化复测';
+ document.querySelector('header b').textContent='手写字体工厂　/　4.20';
+ document.querySelector('header div:last-child').textContent='本轮从官方 SDT 起步。训练、调参、测试之间没有同字或同页样本。点字卡可放大叠看。橙色为原稿独有，蓝色为生成独有，深色为重合。';
+ document.querySelector('[data-mode=test]').hidden=false;
+ document.querySelector('[data-mode=test]').textContent='泛化复测';
+ document.querySelector('nav').prepend(document.querySelector('[data-mode=test]'));
+ document.querySelector('h2').textContent='试排 4.19 已学字';
+ $('summary').textContent=library.size+' 字　/　'+rows.length+' 张原稿';
+ mode='test';
+}
+function phrase(){
+ const seen=new Map(),missing=new Set();$('line').replaceChildren();
+ for(const c of $('phrase').value){
+  const group=library.get(c),n=seen.get(c)||0;seen.set(c,n+1);
+  if(group){const r=group[(offset+n)%group.length];const im=image(r.gen,c);im.title=c+' · #'+r.id;$('line').append(im)}
+  else{const span=document.createElement('span');span.textContent=c;$('line').append(span);if(c.trim())missing.add(c)}
+ }
+ $('missing').textContent=missing.size?'尚未收录的字用方框标出　'+[...missing].join(' '):'从已生成的单字中排版。重复字依次使用不同样本，未模拟字间连笔。';
+}
+function show(){
+ const q=$('filter').value.trim().replace(/^#/,'');
+ const items=rows.filter(r=>(!q||q.includes(r.c)||String(r.id)===q)&&
+ ({new:r.fresh,all:true,many:library.get(r.c).length>1,seven:!!r.user,screen:!r.user,test:!!r.test,trace:!!r.test})[mode]);
+ $('count').textContent=unique(items)+' 字 · '+items.length+' 张';
+ $('note').textContent=mode==='test'&&transfer?'中间两列均排除了同字和同页样本。迁移版在首轮复测后开发，使用识别结果选字。最右列为学过这些原稿的全量模型。':
+ (mode==='trace'||mode==='test')?'需对照原稿复核。两种留出预测都排除了同字和同页样本。最右列来自随后训练的全量模型。':'全量模型学过这些原稿。推理时输入标准字形和写法序号，未输入同字原稿。';
+ if(general)$('note').textContent=mode==='test'?'下方两版都没有学过对应的个人原稿。中列是官方模型加个人参考，右列是个人微调。两版使用同一套笔宽和渲染方式。':'这里展示 4.18 和 4.19 已学字的历史结果。泛化结果请看“泛化复测”。';
+ for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+ $('grid').replaceChildren();
+ for(const r of items){
+  const card=document.createElement('article'),head=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('small');
+  head.className='row';title.textContent=r.c+' · '+(r.v+1);desc.textContent=(r.user?'人工确认':'程序筛选')+'　P'+r.page+'　#'+r.id;
+  head.append(title,desc);const figs=document.createElement('div');figs.className='images';
+  const pics=[['原稿',r.ref]];
+  if(general&&mode==='test')pics.push(['微调前',r.control],['微调后',r.test]);
+  else {
+  if(smooth)pics.push([calibrated?'4.18':'4.17',r.prev]);
+  if(mode==='test'&&transfer)pics.push(['SDT 留出',r.control],['迁移留出',r.transfer]);
+  else if(mode==='trace'||mode==='test')pics.push(['整字留出',r.test],['SDT 留出',r.control]);
+  pics.push([calibrated?'4.19':smooth?'4.18':'已学生成',r.gen]);
+  }
+  for(const [label,src] of pics){const fig=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=label;
+    fig.append(image(src,r.c+label),cap);figs.append(fig)}
+  card.append(head,figs);$('grid').append(card)
+ }
+}
+$('change').onclick=()=>{offset++;phrase()};$('phrase').oninput=phrase;
+$('filter').oninput=()=>{if($('filter').value&&!(general&&mode==='test'))mode='all';show()};
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{mode=b.dataset.mode;$('filter').value='';show()};
+phrase();show();
+</script></html>
