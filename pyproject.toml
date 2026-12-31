@@ -3,6 +3,8 @@ name = "handwriting-factory"
 version = "0.2.0"
 description = "Offline handwriting processing and glyph experiments, with synthetic fixtures"
 requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = ["Pillow>=11,<14"]
 
 [project.optional-dependencies]
@@ -23,7 +25,7 @@ directories = ["INPUT", "PROCESSING", "OUTPUT", "ARCHIVE"]
 max_bytes = 33554432
 max_pixels = 24000000
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["handwriting_factory*"]
